@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; connect-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ScriptGauge v1.2.1 - Smart Document Analyzer</title>
+
+<script src="vendor/pdfjs/pdf.min.js"></script>
+<script src="vendor/tesseract/tesseract.min.js"></script>
+<script src="vendor/mammoth.browser.min.js"></script>
+<script src="vendor/jszip.min.js"></script>
+<script src="vendor/pako.min.js"></script>
+
+<style>
+    [hidden] { display: none !important; }
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif; background-color: #f4f6f8; margin: 0; padding: 40px 20px; display: flex; justify-content: center; }
+    .container { background: white; padding: 40px; border-radius: 12px; box-shadow: 0 10px 30px rgba(0,0,0,0.08); width: 100%; max-width: 1180px; text-align: center; position: relative; box-sizing: border-box; }
+
+    .lang-toggle { position: absolute; top: 20px; right: 20px; background: #e8f0fe; color: #1967d2; border: 1px solid #c6dafc; padding: 6px 12px; border-radius: 20px; font-size: 0.85rem; font-weight: bold; cursor: pointer; transition: 0.2s; }
+    .lang-toggle:hover { background: #d2e3fc; }
+
+    .header-title { margin-top: 0; margin-bottom: 5px; color: #1a73e8; font-size: 2rem; font-weight: 800; letter-spacing: -0.5px; }
+    .header-title .ver { font-size: 1.2rem; color: #7f8c8d; }
+    .header-subtitle { color: #5f6368; margin-bottom: 30px; font-size: 1rem; font-weight: 500; }
+
+    #drop-zone { border: 2px dashed #1a73e8; border-radius: 12px; padding: 50px 20px; margin-bottom: 15px; background-color: #f8fbff; cursor: pointer; transition: all 0.3s ease; }
+    #drop-zone:hover, #drop-zone:focus-visible, #drop-zone.dragover { background-color: #e8f0fe; border-color: #1557b0; transform: translateY(-2px); box-shadow: 0 4px 12px rgba(26,115,232,0.15); outline: none; }
+    #drop-zone p { margin: 0; font-size: 1.1rem; color: #1967d2; font-weight: 600; }
+    #drop-zone span { display: block; margin-top: 8px; font-size: 0.9rem; color: #5f6368; }
+
+    .direct-input-btn { display: inline-block; background: white; border: 2px solid #1a73e8; color: #1a73e8; padding: 12px 25px; border-radius: 8px; font-size: 1rem; font-weight: 700; cursor: pointer; transition: 0.2s; margin-bottom: 25px; box-shadow: 0 4px 6px rgba(26,115,232,0.1); }
+    .direct-input-btn:hover { background: #1a73e8; color: white; transform: translateY(-2px); }
+
+    .feature-box { background: #f8f9fa; border: 1px solid #e0e0e0; border-radius: 10px; padding: 25px; text-align: left; margin-bottom: 25px; }
+    .feature-box h3 { margin: 0 0 15px 0; color: #2c3e50; font-size: 1.1rem; }
+    .feature-box ul { margin: 0; padding-left: 20px; color: #4a5568; font-size: 0.95rem; line-height: 1.7; }
+    .feature-box li { margin-bottom: 8px; }
+    .feature-box li strong { color: #1a73e8; }
+    .feature-box small { color: #718096; }
+
+    .status-box { background-color: #e8f0fe; border: 1px solid #c6dafc; color: #1967d2; padding: 15px; border-radius: 8px; margin-bottom: 20px; font-weight: bold; text-align: left; }
+    .status-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+    .btn-cancel { background: #e74c3c; color: white; border: none; padding: 6px 12px; border-radius: 6px; cursor: pointer; font-weight: bold; font-size: 0.8rem; white-space: nowrap; }
+    .btn-cancel:disabled { opacity: .6; cursor: default; }
+    .progress-container { width: 100%; background-color: #e2e8f0; border-radius: 4px; margin-top: 10px; overflow: hidden; height: 8px; }
+    .progress-bar { width: 0%; height: 100%; background-color: #1a73e8; transition: width 0.2s; }
+
+    .toolbar { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; justify-content: space-between; background: #f8f9fa; border: 1px solid #e0e0e0; border-radius: 10px; padding: 14px 16px; text-align: left; font-size: 0.88rem; }
+    .toolbar .group { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; }
+    .toolbar label { display: inline-flex; align-items: center; gap: 6px; color: #334155; }
+    .toolbar select, .toolbar input[type=number] { padding: 5px 8px; border: 1px solid #cbd5e0; border-radius: 6px; font-size: 0.85rem; background: white; }
+    .toolbar input[type=number] { width: 90px; }
+    .btn-tool { background: white; border: 1px solid #cbd5e0; color: #334155; padding: 6px 12px; border-radius: 6px; cursor: pointer; font-weight: 600; font-size: 0.85rem; transition: 0.2s; }
+    .btn-tool:hover { background: #eef2f5; border-color: #1a73e8; color: #1a73e8; }
+
+    .table-container { overflow-x: auto; margin-top: 14px; text-align: left; border: 1px solid #e0e0e0; border-radius: 8px; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { padding: 12px 14px; border-bottom: 1px solid #e0e0e0; font-size: 0.93rem; vertical-align: top; }
+    th { background-color: #f8f9fa; font-weight: 600; color: #333; white-space: nowrap; }
+    th.sortable { cursor: pointer; user-select: none; }
+    th.sortable:hover { background-color: #eef2f5; color: #1a73e8; }
+    .sort-icon { font-size: 0.75rem; margin-left: 4px; color: #888; }
+    td.num, th.num { text-align: right; white-space: nowrap; }
+    tbody tr:hover { background-color: #f8f9fa; }
+    tfoot td { background: #f1f5f9; font-weight: 700; border-bottom: none; }
+    .filename { max-width: 260px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 500; }
+    .range { display: block; font-size: 0.75rem; color: #64748b; font-weight: normal; margin-top: 2px; }
+    .no-price .col-price { display: none; }
+
+    .badge { padding: 4px 8px; border-radius: 4px; font-size: 0.8rem; font-weight: bold; white-space: nowrap; cursor: default; }
+    .b-ok { background: #dcfce7; color: #166534; }
+    .b-ocr { background: #fef3c7; color: #b45309; }
+    .b-warn { background: #fef08a; color: #9a3412; border: 1px solid #fde047; }
+    .b-err { background: #fee2e2; color: #b91c1c; }
+    .b-info { background: #e0e7ff; color: #3730a3; }
+    .b-muted { background: #f1f5f9; color: #64748b; }
+
+    .btn-detail { background: #34495e; color: white; border: none; padding: 6px 12px; border-radius: 4px; cursor: pointer; font-size: 0.85rem; transition: 0.2s; }
+    .btn-detail:hover:not(:disabled) { background: #2c3e50; }
+    .btn-detail:disabled { opacity: .4; cursor: default; }
+
+    .modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.5); display: flex; justify-content: center; align-items: center; z-index: 1000; backdrop-filter: blur(3px); }
+    .modal-content { background: white; width: 92%; max-width: 900px; border-radius: 12px; padding: 26px 30px; box-shadow: 0 20px 50px rgba(0,0,0,0.2); text-align: left; display: flex; flex-direction: column; max-height: 92vh; overflow: auto; box-sizing: border-box; }
+    .modal-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; border-bottom: 1px solid #eee; padding-bottom: 12px; gap: 10px; }
+    .modal-header h3 { margin: 0; color: #2c3e50; font-size: 1.15rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .btn-close { background: #ecf0f1; border: none; padding: 8px 15px; border-radius: 6px; cursor: pointer; color: #333; font-weight: bold; white-space: nowrap; }
+    .btn-close:hover { background: #bdc3c7; }
+
+    .mode-selector { background: #f8f9fa; padding: 16px 18px; border-radius: 8px; margin-bottom: 14px; font-size: 0.92rem; border: 1px solid #e0e0e0; display: flex; justify-content: space-between; align-items: center; gap: 14px; flex-wrap: wrap; }
+    .mode-title { margin: 0 0 8px 0; font-weight: 700; color: #2c3e50; }
+    .mode-options label { margin-right: 14px; cursor: pointer; color: #4a5568; font-weight: 500; white-space: nowrap; display: inline-block; margin-bottom: 4px; }
+    .action-buttons { display: flex; gap: 8px; flex-wrap: wrap; }
+    .btn-format, .btn-ocr, .btn-sub { border: none; padding: 10px 14px; border-radius: 6px; cursor: pointer; font-weight: bold; font-size: 0.85rem; transition: 0.2s; color: white; }
+    .btn-format { background: #f39c12; } .btn-format:hover:not(:disabled) { background: #e67e22; }
+    .btn-ocr { background: #e74c3c; } .btn-ocr:hover:not(:disabled) { background: #c0392b; }
+    .btn-sub { background: #64748b; } .btn-sub:hover { background: #475569; }
+    .btn-format:disabled, .btn-ocr:disabled { opacity: .5; cursor: default; }
+
+    .modal-progress { background: #fff7ed; border: 1px solid #fed7aa; color: #9a3412; padding: 8px 12px; border-radius: 6px; font-size: 0.85rem; margin-bottom: 10px; font-weight: 600; }
+    .modal-notes { margin: 0 0 12px 0; padding: 10px 14px 10px 30px; background: #fffbeb; border: 1px solid #fde68a; border-radius: 8px; color: #78350f; font-size: 0.85rem; line-height: 1.6; }
+
+    .stats-table { width: 100%; border: 1px solid #c6dafc; border-radius: 8px; overflow: hidden; margin-bottom: 12px; }
+    .stats-table th, .stats-table td { padding: 7px 12px; font-size: 0.88rem; border-bottom: 1px solid #e8f0fe; }
+    .stats-table thead th { background: #e8f0fe; color: #1967d2; text-align: right; }
+    .stats-table thead th:first-child { text-align: left; }
+    .stats-table tbody th { background: #f8fbff; text-align: left; font-weight: 600; color: #334155; }
+    .stats-table td { text-align: right; }
+    .stats-table td.changed { color: #b45309; }
+    .stats-table .range { display: inline; margin-left: 6px; }
+
+    .view-bar { display: flex; gap: 14px; align-items: center; font-size: 0.85rem; color: #475569; margin-bottom: 8px; flex-wrap: wrap; }
+    .diff-legend { color: #64748b; font-size: 0.8rem; }
+
+    textarea, .diff-view { width: 100%; padding: 18px; border: 1px solid #cbd5e0; border-radius: 8px; font-size: 0.95rem; line-height: 1.7; box-sizing: border-box; min-height: 340px; color: #2d3748; font-family: inherit; }
+    textarea { resize: vertical; background-color: #fafafa; }
+    textarea:focus { outline: none; border-color: #1a73e8; background-color: #fff; }
+    .diff-view { white-space: pre-wrap; word-break: break-word; max-height: 55vh; overflow: auto; background: #fff; }
+    .dm-sp { background: #dcfce7; border-bottom: 2px solid #22c55e; }
+    .dm-sp::before { content: '⏎'; color: #16a34a; font-size: 0.7em; }
+    .dm-add { background: #dcfce7; border-bottom: 2px solid #22c55e; }
+    .dm-join::before { content: '⏎'; color: #dc2626; font-size: 0.75em; background: #fee2e2; border-radius: 3px; padding: 0 1px; }
+    .dm-del::before { content: '·'; color: #dc2626; font-weight: bold; background: #fee2e2; border-radius: 3px; padding: 0 2px; }
+    .d-del { color: #dc2626; text-decoration: line-through; background: #fee2e2; }
+    .d-rest-note { display: block; color: #b45309; font-size: 0.8rem; margin: 6px 0; }
+    .d-rest { color: #64748b; }
+
+    .toast { position: fixed; bottom: 30px; left: 50%; transform: translateX(-50%); background: #1e293b; color: white; padding: 10px 18px; border-radius: 8px; font-size: 0.9rem; z-index: 2000; box-shadow: 0 6px 20px rgba(0,0,0,0.2); }
+
+    .footer { margin-top: 40px; padding-top: 20px; border-top: 1px solid #e0e0e0; font-size: 0.9rem; color: #718096; }
+    .footer a { color: #1a73e8; text-decoration: none; font-weight: bold; }
+    .footer a:hover { text-decoration: underline; }
+
+    @media (max-width: 640px) {
+        body { padding: 16px 8px; }
+        .container { padding: 50px 16px 24px; }
+        .modal-content { padding: 18px; }
+    }
+</style>
+</head>
+<body>
+
+<div class="container">
+    <button type="button" class="lang-toggle" id="btn-lang">🌐 ENG</button>
+
+    <h1 class="header-title">ScriptGauge <span class="ver">v1.2.1</span></h1>
+    <p class="header-subtitle" data-i18n="subtitle"></p>
+
+    <div id="drop-zone" role="button" tabindex="0">
+        <p data-i18n="dropMain"></p>
+        <span data-i18n="dropSub"></span>
+        <input type="file" id="file-input" accept=".pdf,.docx,.hwp,.hwpx,.txt" multiple hidden>
+    </div>
+
+    <button type="button" class="direct-input-btn" id="btn-direct" data-i18n="btnDirect"></button>
+
+    <div class="feature-box">
+        <h3 data-i18n="featTitle"></h3>
+        <ul>
+            <li data-i18n-html="feat1"></li>
+            <li data-i18n-html="feat2"></li>
+            <li data-i18n-html="feat3"></li>
+            <li data-i18n-html="feat4"></li>
+            <li data-i18n-html="feat5"></li>
+        </ul>
+    </div>
+
+    <div id="status-box" class="status-box" role="status" aria-live="polite" hidden>
+        <div class="status-row">
+            <span id="status-text"></span>
+            <button type="button" id="btn-cancel" class="btn-cancel" hidden></button>
+        </div>
+        <div class="progress-container"><div id="progress-bar" class="progress-bar"></div></div>
+    </div>
+
+    <section id="results" hidden>
+        <div class="toolbar">
+            <div class="group">
+                <label><span data-i18n="setBytes"></span>
+                    <select id="set-bytes">
+                        <option value="utf8" data-i18n="optUtf8"></option>
+                        <option value="b2" data-i18n="opt2b"></option>
+                    </select>
+                </label>
+                <label><span data-i18n="setNl"></span>
+                    <select id="set-nl">
+                        <option value="0" data-i18n="optNl0"></option>
+                        <option value="1" data-i18n="optNl1"></option>
+                        <option value="2" data-i18n="optNl2"></option>
+                    </select>
+                </label>
+                <label><input type="checkbox" id="set-hf"> <span data-i18n="setHf"></span></label>
+                <label><span data-i18n="setPrice"></span>
+                    <input type="number" id="set-price" min="0" step="any" inputmode="decimal">
+                    <select id="set-basis">
+                        <option value="withSpaces" data-i18n="basisWs"></option>
+                        <option value="withoutSpaces" data-i18n="basisNoWs"></option>
+                        <option value="words" data-i18n="basisWords"></option>
+                        <option value="manuscript" data-i18n="basisMs"></option>
+                    </select>
+                </label>
+                <label><input type="checkbox" id="set-append"> <span data-i18n="setAppend"></span></label>
+            </div>
+            <div class="group">
+                <button type="button" class="btn-tool" id="btn-csv" data-i18n="btnCsv"></button>
+                <button type="button" class="btn-tool" id="btn-copy" data-i18n="btnCopy"></button>
+                <button type="button" class="btn-tool" id="btn-clear" data-i18n="btnClear"></button>
+            </div>
+        </div>
+
+        <div class="table-container">
+            <table id="result-table">
+                <thead>
+                    <tr>
+                        <th data-i18n="thFile"></th>
+                        <th class="sortable num" data-key="withSpaces" data-i18n-title="tipSp"><span data-i18n="thSp"></span><span class="sort-icon"></span></th>
+                        <th class="sortable num" data-key="withoutSpaces"><span data-i18n="thNoSp"></span><span class="sort-icon"></span></th>
+                        <th class="sortable num" data-key="words"><span data-i18n="thWords"></span><span class="sort-icon"></span></th>
+                        <th class="sortable num" data-key="bytes"><span data-i18n="thBytes"></span><span class="sort-icon"></span></th>
+                        <th class="sortable num" data-key="manuscript" data-i18n-title="tipMs"><span data-i18n="thMs"></span><span class="sort-icon"></span></th>
+                        <th class="sortable num col-price" data-key="amount"><span data-i18n="thAmount"></span><span class="sort-icon"></span></th>
+                        <th data-i18n="thStatus"></th>
+                        <th data-i18n="thAction"></th>
+                    </tr>
+                </thead>
+                <tbody id="result-tbody"></tbody>
+                <tfoot id="result-tfoot"></tfoot>
+            </table>
+        </div>
+    </section>
+
+    <div class="footer">
+        ScriptGauge v1.2.1 &copy; 2026. All rights reserved.<br>
+        <span data-i18n="footerSupport"></span> <a href="mailto:yetneeb@gmail.com">yetneeb@gmail.com</a>
+    </div>
+</div>
+
+<div id="detail-modal" class="modal-overlay" hidden>
+    <div class="modal-content" role="dialog" aria-modal="true" aria-labelledby="modal-filename">
+        <div class="modal-header">
+            <h3 id="modal-filename"></h3>
+            <button type="button" class="btn-close" id="btn-close" data-i18n="btnClose"></button>
+        </div>
+
+        <div class="mode-selector">
+            <div>
+                <p class="mode-title" data-i18n="modTitle"></p>
+                <div class="mode-options">
+                    <label><input type="radio" name="mode" value="smart"> <span data-i18n="modSmart"></span></label>
+                    <label><input type="radio" name="mode" value="space"> <span data-i18n="modSpace"></span></label>
+                    <label><input type="radio" name="mode" value="join"> <span data-i18n="modJoin"></span></label>
+                    <label><input type="radio" name="mode" value="keep"> <span data-i18n="modKeep"></span></label>
+                </div>
+            </div>
+            <div class="action-buttons">
+                <button type="button" class="btn-sub" id="btn-textlayer" data-i18n="btnTextLayer" hidden></button>
+                <button type="button" class="btn-ocr" id="btn-ocr"></button>
+                <button type="button" class="btn-format" id="btn-format" data-i18n="btnFormat"></button>
+            </div>
+        </div>
+
+        <div id="modal-progress" class="modal-progress" hidden></div>
+        <ul id="modal-notes" class="modal-notes" hidden></ul>
+        <div id="modal-stats"></div>
+
+        <div class="view-bar">
+            <label><input type="checkbox" id="diff-toggle"> <span data-i18n="diffToggle"></span></label>
+            <span id="diff-legend" class="diff-legend" data-i18n="diffLegend" hidden></span>
+        </div>
+        <textarea id="modal-textarea" spellcheck="false" data-i18n-ph="placeholder"></textarea>
+        <div id="diff-view" class="diff-view" hidden></div>
+    </div>
+</div>
+
+<div id="toast" class="toast" role="status" hidden></div>
+
+<script src="app.js"></script>
+</body>
+</html>
